@@ -34,6 +34,20 @@ The PowerPC code of `default.xex` (`Marvel.master.pe`) is statically translated 
 
 - **Up to 120 FPS ProMotion:** Verified on iPhone at **113 FPS · 14% CPU · 74% GPU · 0.99 GB RAM · Heat Normal** (and **30 FPS · 12% CPU · 27% GPU** in 30 FPS mode). Includes `CADisableMinimumFrameDurationOnPhone`, a 120 Hz `CADisplayLink` booster, and an in-game **30 / 60 / 120 / Max** FPS toggle in Settings.
 - **Direct Metal + Prebuilt Shaders:** Uses `librexgpu-xenos-metal.dylib` (XeniOS `0761cac`) with `--gpu.xenos.store_shaders=true` and `--metal_prebuild_stored_pipelines=true` so recorded shaders prebuild behind a **Preparing shaders** progress screen before gameplay starts.
+- **True Fullscreen HOR+ Widescreen Mod (`game_fixes.cpp`):** Hooks `NuGetScreenAspectRatio` (`sub_82575940`) and `NuCameraUpdateAspect` (`sub_825334C8`) to render native iPhone ultrawide aspect ratios (e.g. `19.5:9`) with expanded horizontal FOV and **zero image stretching**. Switch live between **16:9**, **Wide (True Fullscreen)**, and **Stretch** from the top bar.
+- **Optional Arabic Localization (`ios-app/arabic_lang.h` + `scripts/patch_arabic_gamedat.ps1`):**
+  - **App UI:** Auto-detects iPhone system language (English for English/international users, Arabic for Arabic users) with a manual **Auto / العربية / English** toggle in Settings.
+  - **Optional In-Game Arabic Mod:** Arabic players who own the PC Arabic localization can optionally patch their extracted Xbox 360 `GAME.DAT` (and restore original English anytime with `-Restore`) using [`scripts/patch_arabic_gamedat.ps1`](scripts/patch_arabic_gamedat.ps1):
+    ```powershell
+    # Apply optional in-game Arabic mod (creates reversible ~500 KB backup first)
+    powershell -ExecutionPolicy Bypass -File scripts/patch_arabic_gamedat.ps1 `
+      -GameDatPath "C:\path\to\ExtractedX360\GAME.DAT" `
+      -SteamGameDatPath "C:\Program Files (x86)\Steam\steamapps\common\LEGO Marvel Super Heroes\GAME.DAT"
+
+    # Restore exact original English GAME.DAT anytime
+    powershell -ExecutionPolicy Bypass -File scripts/patch_arabic_gamedat.ps1 `
+      -GameDatPath "C:\path\to\ExtractedX360\GAME.DAT" -Restore
+    ```
 - **Thermal & Frame-Pacing Hooks (`game_fixes.cpp`):**
   - `sub_83092890`: Replaces the Xbox 360 D3D `db16cyc` GPU spin-wait loop with `sched_yield` / `nanosleep` to eliminate 100% CPU core spin and phone overheating.
   - `sub_8308A700`: Caches disconnected `XInputGetState` slots (players 2–4) for 500 ms.
