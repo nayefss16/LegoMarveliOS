@@ -1,4 +1,5 @@
-// LEGO Marvel Super Heroes: game-specific host hooks for iOS thermal & frame-pacing optimization.
+// LEGO Marvel Super Heroes: game-specific host hooks for iOS thermal, pacing, and
+// True Fullscreen (HOR+ ultrawide, non-stretched) support.
 //
 // Target binary: default.xex (Marvel.master.pe)
 // Title ID: 57520835, Media ID: 2B718CEF, Version: 0.0.0.2
@@ -8,11 +9,16 @@
 
 #include <pthread.h>
 #include <sched.h>
+#include <sys/mman.h>
 #include <time.h>
+#include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 
@@ -21,8 +27,63 @@
 namespace {
 using Clock = std::chrono::steady_clock;
 
+constexpr uint32_t kAspect16x9Addr = 0x8201786C;  // 0x82010000 + 30828 in .rdata
+constexpr float kDefault16x9 = 16.0f / 9.0f;      // 1.7777778f (0x3FE38E39)
+
+std::atomic<bool> g_true_fullscreen{true};
+std::atomic<float> g_screen_aspect{kDefault16x9};
+std::atomic<uint32_t> g_last_written_bits{0};
+std::atomic<bool> g_aspect_unlocked{false};
+
 int64_t NowMs() {
   return Clock::now().time_since_epoch() / std::chrono::milliseconds(1);
+}
+
+float ActiveAspectRatio() {
+  if (!g_true_fullscreen.load(std::memory_order_relaxed)) {
+    return kDefault16x9;
+  }
+  const float aspect = g_screen_aspect.load(std::memory_order_relaxed);
+  if (!std::isfinite(aspect) || aspect < 1.2f || aspect > 3.5f) {
+    return kDefault16x9;
+  }
+  return aspect;
+}
+
+void SyncGuestAspectConstant(u8* base) {
+  if (!base) {
+    return;
+  }
+  const float desired = ActiveAspectRatio();
+  const uint32_t desired_bits = std::bit_cast<uint32_t>(desired);
+  if (g_last_written_bits.load(std::memory_order_relaxed) == desired_bits) {
+    return;
+  }
+
+  const uint32_t current_bits = REX_LOAD_U32(kAspect16x9Addr);
+  const float current_val = std::bit_cast<float>(current_bits);
+  // Sanity-check the slot before touching it so we never clobber unexpected data.
+  const bool looks_valid =
+      std::fabs(current_val - kDefault16x9) < 0.01f ||
+      (g_last_written_bits.load(std::memory_order_relaxed) == current_bits);
+  if (!looks_valid) {
+    return;
+  }
+
+  if (!g_aspect_unlocked.load(std::memory_order_relaxed)) {
+    const long page_size = sysconf(_SC_PAGESIZE);
+    if (page_size > 0) {
+      const uintptr_t addr = reinterpret_cast<uintptr_t>(base + kAspect16x9Addr);
+      void* page = reinterpret_cast<void*>(addr & ~static_cast<uintptr_t>(page_size - 1));
+      mprotect(page, static_cast<size_t>(page_size), PROT_READ | PROT_WRITE);
+    }
+    g_aspect_unlocked.store(true, std::memory_order_relaxed);
+  }
+
+  REX_STORE_U32(kAspect16x9Addr, desired_bits);
+  g_last_written_bits.store(desired_bits, std::memory_order_relaxed);
+  REXLOG_INFO("TrueFullscreen: guest 3D aspect ratio set to {:.4f} (enabled={})", desired,
+              g_true_fullscreen.load(std::memory_order_relaxed));
 }
 
 void MarkFrameThread(const char* role) {
@@ -44,11 +105,38 @@ void MarkFrameThread(const char* role) {
 }
 }  // namespace
 
-// 1. XDK Direct3D GPU spin-wait loop (legomarvel_recomp.119.cpp: sub_83092890).
-// On Xbox 360 this loops 4x8 `db16cyc` pauses while checking GPU fences/ring space and returns 1
-// to keep waiting. Because `db16cyc` translates to a no-op on ARM64, the thread otherwise spins a
-// performance core at 100% non-stop, causing heavy heat and thermal throttling on iPhone.
-// Yield during the first 1 ms so short waits finish immediately, then sleep 0.1 ms per check.
+// Called from iOS GameOverlay when screen size changes or user switches Fit / Wide / Fill.
+extern "C" void LegoMarvelSetTrueFullscreen(bool enabled, float screen_aspect) {
+  if (std::isfinite(screen_aspect) && screen_aspect >= 1.2f && screen_aspect <= 3.5f) {
+    g_screen_aspect.store(screen_aspect, std::memory_order_relaxed);
+  }
+  g_true_fullscreen.store(enabled, std::memory_order_relaxed);
+  // Force next guest sync to write the new aspect ratio immediately.
+  g_last_written_bits.store(0, std::memory_order_relaxed);
+}
+
+// 1. NuGetScreenAspectRatio (legomarvel_recomp.29.cpp: sub_82575940).
+// Returns the active screen aspect ratio in f1 (1.7778 in 16:9 mode, or exact iPhone screen
+// ratio in True Fullscreen HOR+ mode so nothing looks stretched).
+REX_EXTERN(__imp__sub_82575940);
+REX_HOOK_RAW(sub_82575940) {
+  SyncGuestAspectConstant(base);
+  __imp__sub_82575940(ctx, base);
+  if (g_true_fullscreen.load(std::memory_order_relaxed)) {
+    ctx.f1.f64 = static_cast<double>(ActiveAspectRatio());
+  }
+}
+
+// 2. NuCameraUpdateAspect (legomarvel_recomp.85.cpp: sub_825334C8).
+// Computes the 3D camera horizontal projection scale from the aspect ratio at 0x8201786C.
+REX_EXTERN(__imp__sub_825334C8);
+REX_HOOK_RAW(sub_825334C8) {
+  SyncGuestAspectConstant(base);
+  __imp__sub_825334C8(ctx, base);
+}
+
+// 3. XDK Direct3D GPU spin-wait loop (legomarvel_recomp.119.cpp: sub_83092890).
+// Prevents 100% CPU spin & thermal throttling while keeping 120 FPS pacing crisp.
 REX_EXTERN(__imp__sub_83092890);
 REX_HOOK_RAW(sub_83092890) {
   thread_local Clock::time_point started, last_check;
@@ -68,10 +156,8 @@ REX_HOOK_RAW(sub_83092890) {
   last_check = Clock::now();
 }
 
-// 2. XInputGetState wrapper (legomarvel_recomp.102.cpp: sub_8308A700 -> XamInputGetState).
-// LEGO titles poll all 4 controller ports every frame. Each poll queries the iOS UI thread via
-// SDL3. Cache ERROR_DEVICE_NOT_CONNECTED (1167) for 500 ms per disconnected slot to avoid
-// unnecessary cross-thread stalls.
+// 4. XInputGetState wrapper (legomarvel_recomp.102.cpp: sub_8308A700 -> XamInputGetState).
+// Caches disconnected controller slots (players 2-4) for 500 ms to cut UI thread overhead.
 REX_EXTERN(__imp__sub_8308A700);
 REX_HOOK_RAW(sub_8308A700) {
   constexpr uint32_t kNotConnected = 1167;
@@ -88,12 +174,12 @@ REX_HOOK_RAW(sub_8308A700) {
   }
 }
 
-// 3. Direct3D Swap / Present (legomarvel_recomp.70.cpp: sub_83098D20 -> VdSwap).
-// Promotes the render thread to QOS_CLASS_USER_INTERACTIVE so iOS does not demote it to
-// efficiency cores when warm, and periodically logs frame pacing statistics.
+// 5. Direct3D Swap / Present (legomarvel_recomp.70.cpp: sub_83098D20 -> VdSwap).
+// Promotes render thread QoS, keeps True Fullscreen aspect synced, and logs pacing.
 REX_EXTERN(__imp__sub_83098D20);
 REX_HOOK_RAW(sub_83098D20) {
   MarkFrameThread("render");
+  SyncGuestAspectConstant(base);
   static Clock::time_point last = Clock::now();
   static std::array<uint32_t, 6> buckets{};
   static uint32_t frames = 0;

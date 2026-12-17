@@ -1,4 +1,5 @@
 #import "shader_store_sharing.h"
+#import "arabic_lang.h"
 
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
@@ -284,7 +285,7 @@ ImportResult StageImports(NSArray<NSURL*>* urls) {
 
 UIView* CreateShaderStoreRow(void) {
   UILabel* title = [UILabel new];
-  title.text = @"Recorded Shaders";
+  title.text = legomarvel_lang::Tr(@"الشادرات المحفوظة", @"Recorded Shaders");
   title.font = [UIFont preferredFontForTextStyle:UIFontTextStyleSubheadline];
   title.textColor = UIColor.labelColor;
   UILabel* summary = [UILabel new];
@@ -297,7 +298,7 @@ UIView* CreateShaderStoreRow(void) {
   labels.spacing = 2;
 
   UIButton* share = [UIButton buttonWithType:UIButtonTypeSystem];
-  [share setTitle:@"Share" forState:UIControlStateNormal];
+  [share setTitle:legomarvel_lang::Tr(@"مشاركة", @"Share") forState:UIControlStateNormal];
   share.accessibilityLabel = @"Share Recorded Shaders";
   __weak UIButton* weakShare = share;
   [share addAction:[UIAction actionWithHandler:^(UIAction*) {
@@ -316,7 +317,7 @@ UIView* CreateShaderStoreRow(void) {
   }] forControlEvents:UIControlEventTouchUpInside];
 
   UIButton* import = [UIButton buttonWithType:UIButtonTypeSystem];
-  [import setTitle:@"Import" forState:UIControlStateNormal];
+  [import setTitle:legomarvel_lang::Tr(@"استيراد", @"Import") forState:UIControlStateNormal];
   import.accessibilityLabel = @"Import Shaders";
   __weak UIButton* weakImport = import;
   __weak UILabel* weakSummary = summary;

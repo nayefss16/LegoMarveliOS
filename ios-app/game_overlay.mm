@@ -1,4 +1,5 @@
 #import "game_overlay.h"
+#import "arabic_lang.h"
 #import "game_settings.h"
 
 #include <algorithm>
@@ -14,6 +15,7 @@
 #include <dlfcn.h>
 
 extern "C" uint64_t ReXGpuBusyNanoseconds();
+extern "C" void LegoMarvelSetTrueFullscreen(bool enabled, float screen_aspect);
 
 namespace {
 using Clock = std::chrono::steady_clock;
@@ -35,7 +37,7 @@ Function MetalFunction(const char* name) {
   return driver ? reinterpret_cast<Function>(dlsym(driver, name)) : nullptr;
 }
 
-NSString* const kFillDisplayPreference = @"FillDisplay";
+NSString* const kDisplayModePreference = @"DisplayModeV2";  // 0=16:9, 1=True Wide (default), 2=Stretch
 NSString* const kTouchLayoutPreference = @"TouchLayout";
 NSString* const kHideStatsPreference = @"HidePerformanceHUD";
 
@@ -74,13 +76,13 @@ NSString* Percentage(double value) {
 NSString* ThermalLabel(NSProcessInfoThermalState state) {
   switch (state) {
     case NSProcessInfoThermalStateNominal:
-      return @"Normal";
+      return legomarvel_lang::Tr(@"طبيعي", @"Normal");
     case NSProcessInfoThermalStateFair:
-      return @"Warm";
+      return legomarvel_lang::Tr(@"دافئ", @"Warm");
     case NSProcessInfoThermalStateSerious:
-      return @"Hot";
+      return legomarvel_lang::Tr(@"حار", @"Hot");
     case NSProcessInfoThermalStateCritical:
-      return @"Critical";
+      return legomarvel_lang::Tr(@"حرج", @"Critical");
   }
   return @"--";
 }
@@ -495,6 +497,7 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   Clock::time_point _lastSample;
   double _lastCpu;
   uint64_t _lastGpu;
+  NSInteger _displayModeIndex;  // 0=16:9 Fit, 1=True Wide (non-stretched), 2=Stretch
 }
 
 - (instancetype)initWithGraphics:(rex::gpu::IGraphicsSystem&)graphics {
@@ -531,7 +534,7 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
     _prebuildScreen.userInteractionEnabled = NO;
     _prebuildScreen.hidden = YES;
     _prebuildTitle = [UILabel new];
-    _prebuildTitle.text = @"Preparing shaders";
+    _prebuildTitle.text = legomarvel_lang::Tr(@"جاري تجهيز الشادرات", @"Preparing shaders");
     _prebuildTitle.textColor = [UIColor colorWithWhite:0.98 alpha:0.96];
     _prebuildTitle.textAlignment = NSTextAlignmentCenter;
     _prebuildTitle.font = [UIFont systemFontOfSize:20 weight:UIFontWeightSemibold];
@@ -551,8 +554,13 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
     _controls = [UIView new];
     [self addSubview:_controls];
 
-    _displayMode = [[UISegmentedControl alloc] initWithItems:@[@"Fit", @"Fill"]];
-    _displayMode.accessibilityLabel = @"Display mode";
+    _displayMode = [[UISegmentedControl alloc]
+        initWithItems:@[
+          @"16:9",
+          legomarvel_lang::Tr(@"كامل", @"Wide"),
+          legomarvel_lang::Tr(@"تمديد", @"Stretch")
+        ]];
+    _displayMode.accessibilityLabel = legomarvel_lang::Tr(@"وضع الشاشة", @"Display mode");
     _displayMode.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     _displayMode.backgroundColor = [UIColor colorWithWhite:0.045 alpha:0.60];
     _displayMode.selectedSegmentTintColor = [UIColor colorWithWhite:0.38 alpha:0.75];
@@ -563,10 +571,13 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
     NSUserDefaults* preferences = NSUserDefaults.standardUserDefaults;
     _savedPositions = [[preferences dictionaryForKey:kTouchLayoutPreference] mutableCopy]
         ?: [NSMutableDictionary new];
-    if ([preferences objectForKey:kFillDisplayPreference]) {
-      [self setFillDisplay:[preferences boolForKey:kFillDisplayPreference]];
+    _displayModeIndex = [preferences objectForKey:kDisplayModePreference]
+                            ? [preferences integerForKey:kDisplayModePreference]
+                            : 1;  // Default: True Non-Stretched Fullscreen (HOR+)
+    if (_displayModeIndex < 0 || _displayModeIndex > 2) {
+      _displayModeIndex = 1;
     }
-    [self updateDisplayMode];
+    [self applyDisplayMode];
 
     _buttons = [NSMutableDictionary new];
 
@@ -605,8 +616,8 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
     [self addBrickButton:@"RT" action:kRightTrigger];
     [self addBrickButton:@"L3" action:SDL_GAMEPAD_BUTTON_LEFT_STICK];
     [self addBrickButton:@"R3" action:SDL_GAMEPAD_BUTTON_RIGHT_STICK];
-    [self addBrickButton:@"View" action:SDL_GAMEPAD_BUTTON_BACK];
-    [self addBrickButton:@"Menu" action:SDL_GAMEPAD_BUTTON_START];
+    [self addBrickButton:legomarvel_lang::Tr(@"خريطة", @"View") action:SDL_GAMEPAD_BUTTON_BACK];
+    [self addBrickButton:legomarvel_lang::Tr(@"قائمة", @"Menu") action:SDL_GAMEPAD_BUTTON_START];
 
     _move = [GameStick new];
     _aim = [GameStick new];
@@ -621,8 +632,10 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
     _layoutDrag.enabled = NO;
     [_controls addGestureRecognizer:_layoutDrag];
 
-    _layoutButton = [self toolbarButton:@"Layout" action:@selector(toggleLayoutEditor)];
-    _resetButton = [self toolbarButton:@"Reset" action:@selector(resetLayout)];
+    _layoutButton = [self toolbarButton:legomarvel_lang::Tr(@"ترتيب", @"Layout")
+                                 action:@selector(toggleLayoutEditor)];
+    _resetButton = [self toolbarButton:legomarvel_lang::Tr(@"إعادة", @"Reset")
+                                action:@selector(resetLayout)];
     _resetButton.hidden = YES;
     _settingsButton = [self toolbarButton:nil action:@selector(openSettings)];
     _settingsButton.accessibilityLabel = @"Settings";
@@ -691,6 +704,23 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   return button;
 }
 
+- (void)refreshLocalizedStrings {
+  _prebuildTitle.text = legomarvel_lang::Tr(@"جاري تجهيز الشادرات", @"Preparing shaders");
+  [_displayMode setTitle:@"16:9" forSegmentAtIndex:0];
+  [_displayMode setTitle:legomarvel_lang::Tr(@"كامل", @"Wide") forSegmentAtIndex:1];
+  [_displayMode setTitle:legomarvel_lang::Tr(@"تمديد", @"Stretch") forSegmentAtIndex:2];
+  [_layoutButton setTitle:_editingLayout ? legomarvel_lang::Tr(@"تم", @"Done")
+                                         : legomarvel_lang::Tr(@"ترتيب", @"Layout")
+                 forState:UIControlStateNormal];
+  [_resetButton setTitle:legomarvel_lang::Tr(@"إعادة", @"Reset") forState:UIControlStateNormal];
+  LegoButton* backBtn = _buttons[@(SDL_GAMEPAD_BUTTON_BACK)];
+  backBtn.legoLabel = legomarvel_lang::Tr(@"خريطة", @"View");
+  [backBtn setNeedsDisplay];
+  LegoButton* startBtn = _buttons[@(SDL_GAMEPAD_BUTTON_START)];
+  startBtn.legoLabel = legomarvel_lang::Tr(@"قائمة", @"Menu");
+  [startBtn setNeedsDisplay];
+}
+
 - (void)openSettings {
   if (_settingsPanel) {
     return;
@@ -699,13 +729,25 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   SDL_UpdateJoysticks();
   _controls.hidden = YES;
   __weak GameOverlay* weakOverlay = self;
-  _settingsPanel = CreateGameSettingsPanel(!_stats.hidden, ^(BOOL visible) {
-    GameOverlay* overlay = weakOverlay;
-    if (overlay) {
-      overlay->_stats.hidden = !visible;
-      [NSUserDefaults.standardUserDefaults setBool:!visible forKey:kHideStatsPreference];
-    }
-  }, ^{ [weakOverlay closeSettings]; });
+  _settingsPanel = CreateGameSettingsPanel(
+      !_stats.hidden,
+      ^(BOOL visible) {
+        GameOverlay* overlay = weakOverlay;
+        if (overlay) {
+          overlay->_stats.hidden = !visible;
+          [NSUserDefaults.standardUserDefaults setBool:!visible forKey:kHideStatsPreference];
+        }
+      },
+      ^{
+        GameOverlay* overlay = weakOverlay;
+        if (overlay) {
+          [overlay refreshLocalizedStrings];
+          [overlay->_settingsPanel removeFromSuperview];
+          overlay->_settingsPanel = nil;
+          [overlay openSettings];
+        }
+      },
+      ^{ [weakOverlay closeSettings]; });
   _settingsPanel.frame = self.bounds;
   _settingsPanel.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
   [self addSubview:_settingsPanel];
@@ -742,19 +784,21 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   const CGFloat step = key + 5;
   const CGFloat gap = 12 * scale;
   const CGFloat toolbarRight = CGRectGetMaxX(safe) - 8;
-  const CGFloat displayX = toolbarRight - 112;
-  _stats.frame = CGRectMake(CGRectGetMinX(safe) + 8, top, 114, 88);
-  _shaderBanner.frame = CGRectMake(CGRectGetMidX(safe) - 100, top, 200, 26);
+  const CGFloat displayWidth = 174;
+  const CGFloat displayX = toolbarRight - displayWidth;
+  _stats.frame = CGRectMake(CGRectGetMinX(safe) + 8, top, 122, 88);
+  _shaderBanner.frame = CGRectMake(CGRectGetMidX(safe) - 110, top, 220, 26);
   _prebuildScreen.frame = self.bounds;
   const CGFloat middle = CGRectGetMidY(self.bounds);
   const CGFloat barWidth = std::min<CGFloat>(360, CGRectGetWidth(safe) - 80);
   _prebuildTitle.frame = CGRectMake(CGRectGetMidX(safe) - 200, middle - 52, 400, 28);
   _prebuildBar.frame = CGRectMake(CGRectGetMidX(safe) - barWidth / 2, middle - 6, barWidth, 4);
   _prebuildDetail.frame = CGRectMake(CGRectGetMidX(safe) - 200, middle + 10, 400, 40);
-  _displayMode.frame = CGRectMake(displayX, top, 112, 44);
+  _displayMode.frame = CGRectMake(displayX, top, displayWidth, 44);
   _settingsButton.frame = CGRectMake(displayX - 52, top, 44, 44);
   _layoutButton.frame = CGRectMake(_editingLayout ? toolbarRight - 72 : displayX - 132, top, 72, 44);
   _resetButton.frame = CGRectMake(CGRectGetMinX(_layoutButton.frame) - 80, top, 72, 44);
+  [self syncTrueFullscreenAspect];
   _move.frame = CGRectMake(left, bottom - stickSize, stickSize, stickSize);
   _aim.frame = CGRectMake(right - stickSize, bottom - stickSize, stickSize, stickSize);
 
@@ -832,7 +876,9 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   }
   _move.layer.borderWidth = editing ? 2.5 : 1.5;
   _aim.layer.borderWidth = editing ? 2.5 : 1.5;
-  [_layoutButton setTitle:editing ? @"Done" : @"Layout" forState:UIControlStateNormal];
+  [_layoutButton setTitle:editing ? legomarvel_lang::Tr(@"تم", @"Done")
+                                  : legomarvel_lang::Tr(@"ترتيب", @"Layout")
+                 forState:UIControlStateNormal];
   _resetButton.hidden = !editing;
   _displayMode.hidden = editing;
   _settingsButton.hidden = editing;
@@ -917,10 +963,14 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   }
   const double seconds = std::chrono::duration<double>(now - _prebuildStart).count();
   _prebuildBar.progress = total ? float(double(done) / double(total)) : 0;
+  const BOOL ar = legomarvel_lang::IsArabic();
   _prebuildDetail.text =
-      total ? [NSString stringWithFormat:@"%llu of %llu | %.0f s\nOnly the first launch takes long",
-                                         done, total, seconds]
-            : [NSString stringWithFormat:@"Reading the shader store | %.0f s", seconds];
+      total ? (ar ? [NSString stringWithFormat:@"%llu من %llu | %.0f ث\nأول تشغيل فقط يأخذ وقت",
+                                               done, total, seconds]
+                  : [NSString stringWithFormat:@"%llu of %llu | %.0f s\nOnly the first launch takes long",
+                                               done, total, seconds])
+            : (ar ? [NSString stringWithFormat:@"جاري قراءة الشادرات | %.0f ث", seconds]
+                  : [NSString stringWithFormat:@"Reading the shader store | %.0f s", seconds]);
   return YES;
 }
 
@@ -929,30 +979,43 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   const uint64_t waiting = backlog ? backlog() : 0;
   if (waiting) {
     _lastShaderWork = now;
-    _shaderBanner.text = [NSString stringWithFormat:@"Building shaders | %llu", waiting];
+    _shaderBanner.text =
+        legomarvel_lang::IsArabic()
+            ? [NSString stringWithFormat:@"بناء الشادرات | %llu", waiting]
+            : [NSString stringWithFormat:@"Building shaders | %llu", waiting];
     _shaderBanner.hidden = NO;
   } else if (!_shaderBanner.hidden && now - _lastShaderWork > 700ms) {
     _shaderBanner.hidden = YES;
   }
 }
 
-- (void)updateDisplayMode {
-  if (const auto getFill = MetalFunction<bool (*)()>("RexMetalGetFillDisplay")) {
-    _displayMode.enabled = YES;
-    _displayMode.selectedSegmentIndex = getFill() ? 1 : 0;
-    return;
+- (float)currentScreenAspect {
+  CGRect b = self.bounds;
+  if (CGRectGetWidth(b) <= 0 || CGRectGetHeight(b) <= 0) {
+    b = UIScreen.mainScreen.bounds;
   }
-  const auto setting = rex::GetSettingsRegistry().Find(kLetterboxSetting);
-  _displayMode.enabled = setting.has_value();
-  _displayMode.selectedSegmentIndex = setting && (*setting)->GetText() == "false" ? 1 : 0;
+  const CGFloat w = std::max(CGRectGetWidth(b), CGRectGetHeight(b));
+  const CGFloat h = std::max<CGFloat>(1.0, std::min(CGRectGetWidth(b), CGRectGetHeight(b)));
+  return static_cast<float>(w / h);
+}
+
+- (void)syncTrueFullscreenAspect {
+  const bool trueWide = (_displayModeIndex == 1);
+  LegoMarvelSetTrueFullscreen(trueWide, [self currentScreenAspect]);
+}
+
+- (void)applyDisplayMode {
+  const BOOL fill = (_displayModeIndex == 1 || _displayModeIndex == 2);
+  [self setFillDisplay:fill];
+  [self syncTrueFullscreenAspect];
+  _displayMode.enabled = YES;
+  _displayMode.selectedSegmentIndex = _displayModeIndex;
 }
 
 - (void)changeDisplayMode:(UISegmentedControl*)control {
-  const BOOL fill = control.selectedSegmentIndex == 1;
-  if ([self setFillDisplay:fill]) {
-    [NSUserDefaults.standardUserDefaults setBool:fill forKey:kFillDisplayPreference];
-  }
-  [self updateDisplayMode];
+  _displayModeIndex = std::clamp<NSInteger>(control.selectedSegmentIndex, 0, 2);
+  [NSUserDefaults.standardUserDefaults setInteger:_displayModeIndex forKey:kDisplayModePreference];
+  [self applyDisplayMode];
 }
 
 - (void)moveStick:(int)axis to:(CGPoint)value {
@@ -1083,8 +1146,14 @@ typedef NS_ENUM(NSInteger, LegoButtonStyle) {
   const double memory = MemoryMiB();
   const auto frame = _graphics->GetFrameStats();
   NSString* ram = memory < 0 ? @"--" : [NSString stringWithFormat:@"%.2f GB", memory / 1024];
-  _stats.text = [NSString stringWithFormat:@"FPS %5.1f\nCPU %@\nGPU %@\nRAM %@\nHEAT %@", frame.fps,
-                  Percentage(cpuPercent), Percentage(gpuPercent), ram, ThermalLabel(process.thermalState)];
+  _stats.text =
+      legomarvel_lang::IsArabic()
+          ? [NSString stringWithFormat:@"فريم %5.1f\nمعالج %@\nكرت %@\nرام %@\nحرارة %@", frame.fps,
+                                       Percentage(cpuPercent), Percentage(gpuPercent), ram,
+                                       ThermalLabel(process.thermalState)]
+          : [NSString stringWithFormat:@"FPS %5.1f\nCPU %@\nGPU %@\nRAM %@\nHEAT %@", frame.fps,
+                                       Percentage(cpuPercent), Percentage(gpuPercent), ram,
+                                       ThermalLabel(process.thermalState)];
   _lastSample = now;
   _lastCpu = cpu;
   _lastGpu = gpu;
