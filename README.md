@@ -14,7 +14,11 @@
 
 <br/>
 
-<img src="docs/gameplay-iphone.jpg" alt="LEGO Marvel Super Heroes running natively on iPhone with Direct Metal (12% CPU, 27% GPU, 1.33 GB RAM, Heat Normal)" width="820" />
+<img src="docs/gameplay-120fps.jpg" alt="LEGO Marvel Super Heroes running on iPhone at 113 FPS (14% CPU, 74% GPU, 0.99 GB RAM, Heat Normal) with LEGO-styled touch controls" width="820" />
+
+<br/>
+
+<img src="docs/gameplay-nyc.jpg" alt="Iron Man and Hulk in New York City with custom LEGO stud and brick touch controls on iPhone" width="820" />
 
 </div>
 
@@ -28,7 +32,7 @@ An experimental **static recompilation** of the Xbox 360 release of **LEGO Marve
 ## Highlights
 
 - **Native ARM64 Execution:** `default.xex` (`Marvel.master.pe`, Title ID `57520835`) is statically recompiled ahead-of-time into 492 C++ translation units compiled with `-O2`, with `setjmp` (`0x830E1300`) / `longjmp` (`0x830E0FE0`) wired and `vexptefp` exponent clamping fixed.
-- **Direct Metal Rendering (`librexgpu-xenos-metal.dylib`):** Renders directly to Apple Metal via XeniOS (`0761cac`) with prebuilt shader store support (**Preparing shaders** screen on launch) and persistent disk caching. Verified on iPhone at **12% CPU · 27% GPU · 1.33 GB RAM · Heat Normal** at 30 FPS.
+- **Direct Metal Rendering (`librexgpu-xenos-metal.dylib`):** Renders directly to Apple Metal via XeniOS (`0761cac`) with prebuilt shader store support (**Preparing shaders** screen on launch) and persistent disk caching. Verified on iPhone at **113 FPS · 14% CPU · 74% GPU · 0.99 GB RAM · Heat Normal** (and **30 FPS · 12% CPU · 27% GPU** in 30 FPS mode).
 - **Up to 120 FPS (ProMotion):** Includes `CADisableMinimumFrameDurationOnPhone`, a 120 Hz `CADisplayLink` ProMotion booster, unlocked guest vblank option, and an in-game **30 / 60 / 120 / Max** FPS selector in Settings.
 - **Thermal & Pacing Hooks (`game_fixes.cpp`):**
   - `sub_83092890`: Replaces the Xbox 360 D3D `db16cyc` GPU spin-wait loop with `sched_yield` / `nanosleep` to eliminate 100% CPU core spin and overheating.
