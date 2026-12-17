@@ -4,7 +4,7 @@
 
 # LegoMarveliOS
 
-**LEGO Marvel Super Heroes (Xbox 360) statically recompiled to native ARM64 for iOS, rendered directly with Metal, up to 120 FPS with LEGO-styled touch controls.**
+**Static recompilation and iOS runtime that turns your own Xbox 360 copy of LEGO Marvel Super Heroes into a native ARM64 iPhone / iPad app — Direct Metal, up to 120 FPS ProMotion, and custom LEGO-styled touch controls.**
 
 ![Platform](https://img.shields.io/badge/platform-iOS%2018%2B%20%2F%20iOS%2026%20Metal-black)
 ![CPU](https://img.shields.io/badge/CPU-native%20ARM64-blue)
@@ -22,28 +22,23 @@
 
 </div>
 
-An experimental **static recompilation** of the Xbox 360 release of **LEGO Marvel Super Heroes (2013)** built with [ReXGlue](https://github.com/rexglue/rexglue-sdk) (`v0.13.1`) and rendered directly with Apple **Metal** through the [XeniOS](https://github.com/xenios-jp/XeniOS) renderer (with automatic Vulkan/MoltenVK fallback). No CPU emulation, no JIT, and no jailbreak required.
+The PowerPC code of `default.xex` (`Marvel.master.pe`) is statically translated to C++ ahead of time with [ReXGlue](https://github.com/rexglue/rexglue-sdk) (`v0.13.1`) and compiled directly to native ARM64 with `-O2`. There is no CPU interpreter, no JIT, and no jailbreak required. Graphics render directly to Apple **Metal** through the [XeniOS](https://github.com/xenios-jp/XeniOS) renderer (with automatic Vulkan/MoltenVK fallback).
 
-> [!IMPORTANT]
-> This repository contains **only** the build recipe, iOS app shell, LEGO touch control overlay, Metal driver glue, game-specific hooks, and runtime patches. **It contains no game code, no assets, and no pre-built `.ipa`.** You must supply your own legally owned Xbox 360 disc image or `default.xex`.
+**No game files, game code, or assets are included in this source repository.** To build and run the app, you must supply your own legally owned Xbox 360 disc image (`.iso`) or extracted game files.
+
+*Unofficial. Not affiliated with or endorsed by TT Games, Warner Bros. Interactive Entertainment, LEGO, or Marvel.*
 
 ---
 
-## Highlights
+## Performance & Features
 
-- **Native ARM64 Execution:** `default.xex` (`Marvel.master.pe`, Title ID `57520835`) is statically recompiled ahead-of-time into 492 C++ translation units compiled with `-O2`, with `setjmp` (`0x830E1300`) / `longjmp` (`0x830E0FE0`) wired and `vexptefp` exponent clamping fixed.
-- **Direct Metal Rendering (`librexgpu-xenos-metal.dylib`):** Renders directly to Apple Metal via XeniOS (`0761cac`) with prebuilt shader store support (**Preparing shaders** screen on launch) and persistent disk caching. Verified on iPhone at **113 FPS · 14% CPU · 74% GPU · 0.99 GB RAM · Heat Normal** (and **30 FPS · 12% CPU · 27% GPU** in 30 FPS mode).
-- **Up to 120 FPS (ProMotion):** Includes `CADisableMinimumFrameDurationOnPhone`, a 120 Hz `CADisplayLink` ProMotion booster, unlocked guest vblank option, and an in-game **30 / 60 / 120 / Max** FPS selector in Settings.
-- **Thermal & Pacing Hooks (`game_fixes.cpp`):**
-  - `sub_83092890`: Replaces the Xbox 360 D3D `db16cyc` GPU spin-wait loop with `sched_yield` / `nanosleep` to eliminate 100% CPU core spin and overheating.
+- **Up to 120 FPS ProMotion:** Verified on iPhone at **113 FPS · 14% CPU · 74% GPU · 0.99 GB RAM · Heat Normal** (and **30 FPS · 12% CPU · 27% GPU** in 30 FPS mode). Includes `CADisableMinimumFrameDurationOnPhone`, a 120 Hz `CADisplayLink` booster, and an in-game **30 / 60 / 120 / Max** FPS toggle in Settings.
+- **Direct Metal + Prebuilt Shaders:** Uses `librexgpu-xenos-metal.dylib` (XeniOS `0761cac`) with `--gpu.xenos.store_shaders=true` and `--metal_prebuild_stored_pipelines=true` so recorded shaders prebuild behind a **Preparing shaders** progress screen before gameplay starts.
+- **Thermal & Frame-Pacing Hooks (`game_fixes.cpp`):**
+  - `sub_83092890`: Replaces the Xbox 360 D3D `db16cyc` GPU spin-wait loop with `sched_yield` / `nanosleep` to eliminate 100% CPU core spin and phone overheating.
   - `sub_8308A700`: Caches disconnected `XInputGetState` slots (players 2–4) for 500 ms.
   - `sub_83098D20`: Promotes the `VdSwap` render thread to `QOS_CLASS_USER_INTERACTIVE`.
-- **LEGO-Styled Touch Controls (`ios-app/game_overlay.mm`):**
-  - Glossy 3D LEGO round stud buttons for **A / B / X / Y**
-  - Glossy LEGO brick directional **D-Pad** arrows
-  - Matching LEGO 2×1 brick buttons for **LB / RB / LT / RT / L3 / R3 / View / Menu**
-  - LEGO stud analog sticks + interactive **Layout** drag-and-drop editor + auto-hide when a physical Bluetooth controller connects.
-- **Low-Latency iOS Audio:** Custom `AVAudioSession` / `RemoteIO` driver (`ios-app/remoteio.mm`).
+- **Native Low-Latency Audio:** Custom `AVAudioSession` / `RemoteIO` driver (`ios-app/remoteio.mm`).
 
 ---
 
@@ -56,48 +51,108 @@ An experimental **static recompilation** of the Xbox 360 release of **LEGO Marve
 | Title ID | `57520835` |
 | Media ID | `2B718CEF` |
 | Version | `0.0.0.2` |
-| Executable | `default.xex` (8,454,144 bytes) |
+| Executable | `default.xex` (`8,454,144` bytes) |
 | SHA-256 | `45b33d741d4aeada130f3896e629183e80c5e3a2def9dfdfe7a08825e51d851a` |
+| `setjmp` / `longjmp` | `0x830E1300` / `0x830E0FE0` |
 
 ---
 
-## Build on macOS
+## Build from Source
 
 ### Prerequisites
-- macOS with **Xcode 26+** (iOS 26 SDK + `MetalToolchain` for Direct Metal; Xcode 16+ works for Vulkan/MoltenVK)
+- A Mac with **Xcode 26+** (iOS 26 SDK + `MetalToolchain` for Direct Metal; Xcode 16+ works for Vulkan/MoltenVK)
 - `cmake`, `ninja`, `python3`, `git`
-- Your legally owned LEGO Marvel Super Heroes Xbox 360 `.iso` or extracted `default.xex`
+- Your own Xbox 360 `.iso` (or extracted `default.xex`) matching the verified revision above
 
-### One-Command Build
+### One-Command macOS Build
 ```bash
 xcodebuild -downloadComponent MetalToolchain   # once, for Direct Metal on Xcode 26+
 chmod +x build-ios-ipa.sh build-metal-driver.sh metal-driver/build-ios.sh
 BUILD_METAL=1 ./build-ios-ipa.sh /path/to/LegoMarvel.iso
 ```
 
-*(For Vulkan/MoltenVK without iOS 26 SDK, run `BUILD_METAL=0 ./build-ios-ipa.sh /path/to/LegoMarvel.iso`.)*
+*(To build without iOS 26 SDK using Vulkan/MoltenVK, pass `BUILD_METAL=0`.)*
 
-The unsigned IPA is created at:
+The unsigned app package is created at:
 ```text
 local/LegoMarvel-iOS-unsigned.ipa
 ```
 
-### Build via GitHub Actions
-A workflow is included in `.github/workflows/build-ios.yml`. In a **private** fork/repo, place your `default.xex` at `assets/default.xex` (or configure `LEGOMARVEL_XEX_URL` as a repository secret) and trigger **Build LEGO Marvel iOS IPA** from the Actions tab.
+### Build via GitHub Actions (No Mac Needed)
+1. Fork or clone this repository as **Private**.
+2. Place your `default.xex` at `assets/default.xex` (or set a private `LEGOMARVEL_XEX_URL` repository secret).
+3. Open **Actions → Build LEGO Marvel iOS IPA → Run workflow** and download `LegoMarvel-iOS-unsigned.ipa` from the workflow artifacts.
 
 ---
 
-## Install & Run on iPhone
+## Install and Add the Game Files
 
-1. Sign and sideload `local/LegoMarvel-iOS-unsigned.ipa` using **SideStore**, **AltStore**, **Sideloadly**, **Feather**, or **TrollStore**.
-2. Open the iOS **Files** app → **On My iPhone** → **LEGO Marvel**.
-3. Copy your `LegoMarvel.iso` (any `.iso` filename) or extracted game folder into this directory.
-4. Launch **LEGO Marvel**. Tap **Layout** to customize touch button positions, or **⚙️ Settings** to switch between **30 / 60 / 120 / Max FPS**, resolution, and shader options.
+You need an iPhone or iPad running **iOS 26+** (for Direct Metal) or **iOS 18+** (for Vulkan/MoltenVK), a sideloading tool, and your own LEGO Marvel Super Heroes Xbox 360 `.iso` (or extracted game folder).
+
+1. Sign and install `LegoMarvel-iOS-unsigned.ipa` with **SideStore**, **AltStore**, **Sideloadly**, **Feather**, or **TrollStore**. Keep the *Increased Memory Limit* entitlement if your signing certificate supports it.
+2. Open the app once so iOS creates its **Files** directory, then close it.
+3. Open the iOS **Files** app → **On My iPhone (or iPad) → LEGO Marvel**, and copy either your `.iso` **or** extracted game folder into it:
+
+   ```text
+   LEGO Marvel/
+     LegoMarvel.iso              <- any *.iso filename is auto-detected
+   ```
+   *(Or extracted folder:)*
+   ```text
+   LEGO Marvel/
+     LegoMarvel/
+       default.xex
+       GAME.DAT / GAME0.DAT ...
+   ```
+
+4. Launch **LEGO Marvel**!
+
+---
+
+## Controls
+
+The app includes custom **LEGO-styled touch controls** drawn natively with CoreGraphics:
+
+- **A / B / X / Y:** Glossy 3D circular **LEGO Stud** buttons (Green `A`, Red `B`, Blue `X`, Yellow `Y`)
+- **D-Pad:** Glossy **LEGO Brick** directional arrows with embossed corner studs
+- **LB / RB / LT / RT / L3 / R3 / View / Menu:** Glossy 2×1 **LEGO Brick** buttons
+- **Move & Look Sticks:** Analog sticks with glossy yellow **LEGO Stud** knobs
+- **Layout:** Tap **Layout** in the top bar to drag any button or stick anywhere on screen; tap **Reset** to restore defaults
+- **Settings (⚙️):** Switch Frame Rate (**30 / 60 / 120 / Max**), Render Resolution (**1× / 2×**), FXAA, Background Shader Compilation, Performance HUD, and Share/Import Recorded Shaders
+- **Fit / Fill:** Toggle aspect ratio framing
+
+Touch controls automatically hide when a physical Bluetooth controller connects and reappear when disconnected.
+
+---
+
+## Troubleshooting
+
+- **App opens to a black screen / exits immediately:** Make sure your `.iso` (or extracted folder containing `default.xex` and `.DAT` files) is placed inside **On My iPhone → LEGO Marvel**.
+- **Phone gets warm at 120 FPS:** Open **⚙️ Settings → Frame Rate (Next Launch)** and choose **60** or **30**, then fully close and reopen the app.
+- **Icon didn't update after reinstalling:** Move your `.iso` temporarily out of the app's folder in Files, uninstall the old build, reinstall the new `.ipa`, and move the `.iso` back.
+
+*Please do not attach game files, `.xex` binaries, generated C++, or prebuilt IPAs to GitHub issues.*
+
+---
+
+## Repository Layout
+
+| Path | Contents |
+| --- | --- |
+| `legomarvel_manifest.toml`, `disc-manifest.json` | ReXGlue recompilation manifest (`setjmp`/`longjmp`) and verified SHA-256 hash |
+| `stage.py`, `fix_generated.py`, `tools/` | Disc/XEX verification, staging, `vexptefp` codegen fix, and shader store merger |
+| `game_fixes.cpp`, `renderer_options.h` | Thermal spin-wait fix (`sub_83092890`), XInput cache, QoS, and 120 FPS Metal options |
+| `ios-cpu/` | CMake build for the 492 recompiled ARM64 C++ translation units |
+| `ios-app/` | iOS app shell, LEGO touch overlay, Settings UI, RemoteIO audio, AppIcon catalog |
+| `metal-driver/` | Direct Metal ReXGlue driver wrapping XeniOS (`0761cac`) + renderer patches |
+| `runtime-patches/` | 17 iOS runtime patches for ReXGlue `v0.13.1` |
+| `build-ios-ipa.sh`, `build-metal-driver.sh` | One-command macOS Direct Metal + unsigned `.ipa` build scripts |
+| `.github/workflows/build-ios.yml` | GitHub Actions workflow for cloud macOS `.ipa` builds |
 
 ---
 
 ## Credits & Third-Party Licenses
 
-- **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** — Xbox 360 static recompilation toolkit and runtime (`third-party/ReXGlue-LICENSE`).
-- **[XeniOS](https://github.com/xenios-jp/XeniOS)** — Direct Metal Xenos graphics renderer (`third-party/XeniOS-LICENSE`).
-- **[ibuhs / NativeiOSPorts](https://github.com/ibuhs/NativeiOSPorts)** — iOS runtime patches, Metal driver shim, and iOS app shell architecture this port builds upon.
+- **[ReXGlue SDK](https://github.com/rexglue/rexglue-sdk)** — Xbox 360 static recompilation toolkit and runtime (`third-party/ReXGlue-LICENSE`)
+- **[XeniOS](https://github.com/xenios-jp/XeniOS)** — Direct Metal Xenos graphics renderer (`third-party/XeniOS-LICENSE`)
+- **[ibuhs / NativeiOSPorts](https://github.com/ibuhs/NativeiOSPorts)** — iOS runtime patches, Metal driver shim, and iOS app shell architecture
