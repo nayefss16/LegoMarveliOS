@@ -1,0 +1,69 @@
+name: Build LEGO Marvel iOS IPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      bundle_id:
+        description: "iOS Bundle Identifier"
+        required: false
+        default: "org.legomarvelrecomp.ios"
+      build_metal:
+        description: "Build Direct Metal driver via XeniOS (requires iOS 26+ on iPhone)"
+        required: false
+        default: true
+        type: boolean
+      optimization:
+        description: "Recomp optimization level (O2 recommended for best FPS & lowest heat)"
+        required: false
+        default: "O2"
+        type: choice
+        options:
+          - O2
+          - O1
+
+jobs:
+  build-ios:
+    runs-on: ${{ inputs.build_metal && 'macos-26' || 'macos-15' }}
+    timeout-minutes: 150
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify default.xex is present in private repo or secret
+        shell: bash
+        env:
+          XEX_DOWNLOAD_URL: ${{ secrets.LEGOMARVEL_XEX_URL }}
+        run: |
+          mkdir -p assets
+          if [[ -f "assets/default.xex" ]]; then
+            echo "Found assets/default.xex in repository."
+          elif [[ -n "${XEX_DOWNLOAD_URL:-}" ]]; then
+            echo "Downloading default.xex from private LEGOMARVEL_XEX_URL secret..."
+            curl -fL "$XEX_DOWNLOAD_URL" -o assets/default.xex
+          else
+            echo "::error::Missing assets/default.xex! Place your legal default.xex at assets/default.xex in a PRIVATE repo, or set the LEGOMARVEL_XEX_URL repository secret."
+            exit 1
+          fi
+          shasum -a 256 assets/default.xex
+
+      - name: Install build tools (cmake, ninja)
+        run: |
+          brew install cmake ninja
+
+      - name: Build LEGO Marvel iOS IPA
+        env:
+          BUNDLE_ID: ${{ inputs.bundle_id }}
+          RECOMP_OPT: ${{ inputs.optimization }}
+          BUILD_METAL: ${{ inputs.build_metal && '1' || '0' }}
+        run: |
+          chmod +x build-ios-ipa.sh build-metal-driver.sh metal-driver/build-ios.sh
+          ./build-ios-ipa.sh assets/default.xex
+          ls -lh local/LegoMarvel-iOS-unsigned.ipa
+
+      - name: Upload unsigned IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LegoMarvel-iOS-unsigned-ipa
+          path: local/LegoMarvel-iOS-unsigned.ipa
+          retention-days: 14

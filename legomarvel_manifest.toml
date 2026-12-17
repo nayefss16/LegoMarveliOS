@@ -1,0 +1,17 @@
+template_dir = "templates"
+
+[project]
+name = "legomarvel"
+sdk_version = "0.13.1"
+game_root = "input"
+
+# LEGO Marvel Super Heroes (Xbox 360)
+# Title ID: 57520835, Media ID: 2B718CEF, Version: 0.0.0.2, Original PE: Marvel.master.pe
+# SHA-256 pinned in disc-manifest.json.
+[entrypoint]
+file_path = "input/default.xex"
+out_directory_path = "generated/default"
+# Xbox 360 CRT setjmp/longjmp, identified from their non-volatile register save/restore
+# sequences (std r13,152(r3) at 0x830E1300 / ld r13,152(r7) at 0x830E0FE0).
+setjmp_address = 0x830E1300
+longjmp_address = 0x830E0FE0

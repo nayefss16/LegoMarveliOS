@@ -1,0 +1,13 @@
+{
+  "title": "LEGO Marvel Super Heroes",
+  "title_id": "57520835",
+  "version": "0.0.0.2",
+  "discs": {
+    "1": {
+      "media_id": "2B718CEF",
+      "executables": {
+        "default.xex": "45b33d741d4aeada130f3896e629183e80c5e3a2def9dfdfe7a08825e51d851a"
+      }
+    }
+  }
+}

@@ -1,0 +1,10 @@
+# Keep game executables, generated C++, compiled binaries, and shader caches private/local.
+local/
+assets/
+_ref_template/
+*.zip
+*.iso
+*.xex
+*.XEX
+*.ipa
+.DS_Store
