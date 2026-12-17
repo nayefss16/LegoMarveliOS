@@ -11,6 +11,11 @@ set(LEGOMARVEL_BUNDLE_IDENTIFIER "org.legomarvelrecomp.ios"
 
 set(LEGOMARVEL_APP_ICON_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/AppIcon.xcassets"
     CACHE PATH "Asset catalog containing AppIcon")
+if (NOT IS_DIRECTORY "${LEGOMARVEL_APP_ICON_ASSETS}/AppIcon.appiconset"
+    AND IS_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/AppIcon.xcassets/AppIcon.appiconset")
+  set(LEGOMARVEL_APP_ICON_ASSETS "${CMAKE_CURRENT_SOURCE_DIR}/AppIcon.xcassets"
+      CACHE PATH "Asset catalog containing AppIcon" FORCE)
+endif ()
 if (IS_DIRECTORY "${LEGOMARVEL_APP_ICON_ASSETS}/AppIcon.appiconset")
   set(legomarvel_icon_info [=[
     <key>CFBundleIcons</key>
