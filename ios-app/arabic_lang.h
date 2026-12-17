@@ -1,18 +1,21 @@
-// Bilingual Arabic / English localization helper for LegoMarveliOS.
+// Optional bilingual Arabic / English localization helper for LegoMarveliOS.
+// Auto-detects the iPhone system language on first launch (Arabic on Arabic iOS devices,
+// English on all others), and can be switched anytime in Settings.
 #pragma once
 
 #import <Foundation/Foundation.h>
 
 namespace legomarvel_lang {
 
-inline NSString* const kLanguageKey = @"AppLanguage";  // "ar" (default) or "en"
+inline NSString* const kLanguageKey = @"AppLanguage";  // "ar" or "en" (auto-detected if unset)
 
 inline BOOL IsArabic() {
   NSString* stored = [NSUserDefaults.standardUserDefaults stringForKey:kLanguageKey];
-  if (!stored || stored.length == 0) {
-    return YES;  // Arabic localization mod enabled by default
+  if (stored && stored.length > 0) {
+    return [stored isEqualToString:@"ar"];
   }
-  return [stored isEqualToString:@"ar"];
+  NSString* sysLang = NSLocale.preferredLanguages.firstObject;
+  return sysLang && [sysLang hasPrefix:@"ar"];
 }
 
 inline void SetArabic(BOOL arabic) {
